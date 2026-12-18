@@ -37,10 +37,22 @@ features:
   descriptor_groups: [location, shape, peaks]
   extra_columns: []                 # PDZ-only experiment
   pdz_pca: true
+  pca_min_nonzero: 2                # minimum training rows with nonzero amplitude
   missing: raise                    # or fold-fitted median imputation
   sigmaml:
     extra_columns: [i_cmodel_mag]   # independently override this track
 ```
+
+PCA selection uses raw amplitudes on the training fold's native grid. A bin
+must have at least `pca_min_nonzero` nonzero float32 values (default 2) and
+a standard deviation greater than `pca_min_relative_std` times the largest
+bin standard deviation in that fit. The default fraction is float32 machine
+epsilon (about 1.19e-7). Zero and subnormal scales are always excluded.
+If no bins survive, inspect the data or explicitly disable `pdz_pca`.
+
+Set either threshold under `features`, `features.zml` or `features.sigmaml`.
+Inspect `pipeline.zml_pp.pca_mask` or `pipeline.sigma_pp.pca_mask` for the
+retained bins. Start a new training run and study when changing these settings.
 
 Use `descriptor_columns` for exact selection/order; `exclude` removes selected
 columns. Add magnitudes, observed colors, or other scalar observables by name.

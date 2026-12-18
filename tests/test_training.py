@@ -39,7 +39,8 @@ def test_small_end_to_end_fit_and_export(tmp_path):
     plan = SplitPlan.create(data, oof_folds=2)
     config = validate_config({"training": {"epochs": 2, "verbose": 0,
         "params": {"n_layers": 1, "n_units_l0": 8, "batch_size": 16, "explained_variance_pdf": 0.8}},
-        "features": {"extra_columns": []}, "splits": {"oof_folds": 2},
+        "features": {"extra_columns": [], "pca_min_relative_std": 0.01,
+                     "sigmaml": {"pca_min_relative_std": 0.1}}, "splits": {"oof_folds": 2},
         "selection_objective": {"scales": {"scatter": 0.2, "outliers": 0.1}},
         "sigmaml": {"epochs": 2, "calibration": {"n_bins": 3}},
         "bootstrap": {"resamples": 8}})
@@ -56,6 +57,11 @@ def test_small_end_to_end_fit_and_export(tmp_path):
     assert result.r_ml.between(0, 1).all()
     export_run(tmp_path, tmp_path / "deployable")
     reloaded = TurboPDZ.load(tmp_path / "deployable")
+    std = data.pdz[plan.development].astype(np.float32).std(axis=0, dtype=float)
+    for pp, fraction in ((reloaded.zml_pp, 0.01), (reloaded.sigma_pp, 0.1)):
+        np.testing.assert_array_equal(pp.pca_mask, std > fraction * std.max())
+        assert pp.pca.n_samples_ == len(plan.development)
+    assert not np.array_equal(reloaded.zml_pp.pca_mask, reloaded.sigma_pp.pca_mask)
     compare = reloaded.predict(data.pdz[plan.test], data.z_grid, data.observables.iloc[plan.test], object_id=data.object_id[plan.test], batch_size=3)
     np.testing.assert_allclose(result.iloc[:, 1:], compare.iloc[:, 1:], atol=1e-7)
     # Generate every applicable single-catalog report without altering bundles.

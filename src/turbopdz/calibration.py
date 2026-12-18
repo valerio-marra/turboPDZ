@@ -7,12 +7,37 @@ from pathlib import Path
 import numpy as np
 
 
-def log_to_scale(t_pred: np.ndarray, epsilon: float) -> np.ndarray:
-    """Invert the log-error target with the paper's positive numerical floor."""
+def log_error_limits(z_max: float, epsilon: float) -> tuple[float, float]:
+    """Return the attainable log-error interval for nonnegative reference redshifts."""
+    if not np.isfinite(z_max) or z_max <= 0 or not np.isfinite(epsilon) or epsilon < 0:
+        raise ValueError("Require finite positive z_max and finite non-negative epsilon")
+    # For 0 <= z_ml <= z_max and z >= 0, |z_ml - z| / (1 + z) <= max(z_max, 1).
+    lower = float(np.log(epsilon)) if epsilon > 0 else -np.inf
+    return lower, float(np.log(max(z_max, 1.0) + epsilon))
+
+
+def bound_log_scale(t_pred: np.ndarray, *, epsilon: float, z_max: float) -> tuple[np.ndarray, np.ndarray]:
+    """Replace either invalid tail by the upper log limit and return its row mask."""
     values = np.asarray(t_pred)
-    if not np.isfinite(values).all() or not np.isfinite(epsilon) or epsilon < 0:
+    if not np.isfinite(values).all():
+        raise ValueError("Require finite log predictions")
+    lower, upper = log_error_limits(z_max, epsilon)
+    outside = (values < lower) | (values > upper)
+    # Clipping to the lower limit would reward an impossible prediction with high reliability.
+    return np.where(outside, upper, values), outside
+
+
+def log_to_scale(t_pred: np.ndarray, epsilon: float, *, z_max: float | None = None) -> np.ndarray:
+    """Invert the log-error target, bounding predictions first when z_max is known."""
+    values = np.asarray(t_pred)
+    if z_max is not None:
+        values, _ = bound_log_scale(values, epsilon=epsilon, z_max=z_max)
+    elif not np.isfinite(values).all() or not np.isfinite(epsilon) or epsilon < 0:
         raise ValueError("Require finite log predictions and non-negative epsilon")
-    output = np.maximum(np.exp(values) - epsilon, 1e-12)
+    # Preserve float32/64 predictions and keep the positive floor representable for float16.
+    values = values.astype(np.result_type(values.dtype, np.float32), copy=False)
+    with np.errstate(over="ignore", under="ignore"):
+        output = np.maximum(np.exp(values) - epsilon, 1e-12)
     if not np.isfinite(output).all():
         raise ValueError("Exponentiation overflow in sigmaML predictions")
     return output

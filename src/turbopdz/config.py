@@ -11,12 +11,16 @@ import sys
 
 import yaml
 
+from .preprocessing import DEFAULT_MIN_NONZERO, DEFAULT_MIN_RELATIVE_STD, validate_pca_limits
+
 DEFAULTS = {
     "schema_version": 1,
     "python_paths": [],
     "seed": 50,
     "features": {"descriptor_groups": ["location", "shape", "peaks"],
-                 "extra_columns": [], "pdz_pca": True, "missing": "raise"},
+                 "extra_columns": [], "pdz_pca": True, "missing": "raise",
+                 "pca_min_nonzero": DEFAULT_MIN_NONZERO,
+                 "pca_min_relative_std": DEFAULT_MIN_RELATIVE_STD},
     "selection_objective": {"name": "normalized_composite",
                             "weights": {"scatter": 0.5, "outliers": 0.5, "absolute_bias": 0.0}},
     "splits": {"development": 0.85, "calibration": 0.075, "test": 0.075, "oof_folds": 5},
@@ -68,6 +72,8 @@ def validate_config(config: Mapping) -> dict:
         features = result["features"] if track is None else result["features"].get(track, {})
         if "pdz_pca" in features and not isinstance(features["pdz_pca"], bool):
             raise ValueError("pdz_pca must be a Boolean, not a string")
+        validate_pca_limits(features.get("pca_min_nonzero", DEFAULT_MIN_NONZERO),
+                            features.get("pca_min_relative_std", DEFAULT_MIN_RELATIVE_STD))
     return result
 
 

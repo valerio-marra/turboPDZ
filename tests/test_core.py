@@ -8,14 +8,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from turbopdz import PDZDataset
+from turbopdz import PDZDataset, TurboPDZ
 from turbopdz.synthetic import make_synthetic_dataset
 from turbopdz.features import feature_table
 from turbopdz.preprocessing import Preprocessor
 from turbopdz.splits import SplitPlan
 from turbopdz.config import validate_config, semantic_fingerprint
 from turbopdz.objectives import objective_score
-from turbopdz.calibration import Calibration
+from turbopdz.calibration import Calibration, bound_log_scale, log_error_limits, log_to_scale
 from turbopdz.evaluation.metrics import residual, photoz_metrics, retained_metrics
 from turbopdz.evaluation.bootstrap import paired_bootstrap
 from turbopdz.artifacts import seal_bundle, load_manifest
@@ -130,6 +130,56 @@ def test_paired_bootstrap_identical_models_and_shared_draws():
     np.testing.assert_allclose(results.draws["double"][:, 0], 2*results.draws["same"][:, 0])
     assert results.summary.iloc[0].ci_low == results.summary.iloc[0].ci_high == 0
     assert results.summary.iloc[0].status == "unresolved"
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_bound_log_scale_before_exponentiation(dtype):
+    epsilon = 1e-5
+    lower, upper = log_error_limits(6.0, epsilon)
+    values = np.array([-1e8, lower, -3.0, upper, 5277.0], dtype=dtype)
+    bounded, outside = bound_log_scale(values, epsilon=epsilon, z_max=6.0)
+    np.testing.assert_array_equal(outside, [True, False, False, False, True])
+    np.testing.assert_array_equal(bounded, values[[3, 1, 2, 3, 3]])
+    with np.errstate(over="raise", under="raise"):
+        raw = log_to_scale(values, epsilon, z_max=6.0)
+    # Ordinary predictions must keep their exact precision for the empirical CDF.
+    np.testing.assert_array_equal(raw[~outside], np.maximum(np.exp(values[~outside]) - epsilon, 1e-12))
+    # Rounding log(max_error + epsilon) and its inverse costs a few ulps.
+    np.testing.assert_allclose(raw[outside], 6.0, rtol=4 * np.finfo(dtype).eps)
+
+
+def test_log_scale_zero_epsilon_and_invalid_inputs():
+    assert log_error_limits(0.5, 0.0) == (-np.inf, 0.0)
+    np.testing.assert_array_equal(log_to_scale([-1000.0, 1000.0], 0.0, z_max=0.5), [1e-12, 1.0])
+    for value in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match="finite"):
+            log_to_scale([value], 1e-5, z_max=3.0)
+    for z_max, epsilon in ((0, 1e-5), (np.inf, 1e-5), (3, -1), (3, np.nan)):
+        with pytest.raises(ValueError):
+            log_error_limits(z_max, epsilon)
+    with pytest.raises(ValueError, match="overflow"):
+        log_to_scale([1000.0], 1e-5)
+
+
+def test_sigma_outliers_keep_rows_and_receive_zero_reliability_across_batches():
+    data = make_synthetic_dataset(20)
+    pipeline = TurboPDZ()
+    pipeline.z_grid = data.z_grid
+    pipeline.z_max = 2.0  # A configured maximum below the native grid limit of 3.
+    pipeline.zml_info = pipeline.sigma_info = {"features": {}, "representation": "mass"}
+    pipeline.zml_pp = pipeline.sigma_pp = Preprocessor.fit(data.pdz, feature_table(data, {}))
+    pipeline.zml_model = lambda x, training: np.ones(len(x))
+    pipeline.sigma_model = lambda x, training: np.array([-3.0, 1000.0, -1000.0, np.log(2.5)])[:len(x)]
+    # Even the maximum raw error maps below the largest reference after calibration.
+    pipeline.calibration = Calibration(np.array([0.1]), np.array([0.5]), np.array([0.1, 2.0]), 1e-5)
+    ids = data.object_id[:8][::-1]
+    with pytest.warns(RuntimeWarning, match="6 of 8 sigmaML predictions") as caught:
+        result = pipeline.predict(data.pdz[:8], data.z_grid, object_id=ids, batch_size=4, include_sigma_flag=True)
+    assert len(caught) == 1
+    np.testing.assert_array_equal(result.object_id, ids)
+    np.testing.assert_array_equal(result.sigma_ml_out_of_range, [False, True, True, True] * 2)
+    np.testing.assert_allclose(result.sigma_ml, [(np.exp(-3.0) - 1e-5) / 2, 1.0, 1.0, 1.0] * 2)
+    np.testing.assert_array_equal(result.r_ml, [1.0, 0.0, 0.0, 0.0] * 2)
 
 
 def test_calibration_and_ranking_roundtrip(tmp_path):

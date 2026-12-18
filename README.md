@@ -63,6 +63,9 @@ results = pipeline.predict(
 ```
 
 The output preserves object order and includes `z_ml`, `sigma_ml`, and `r_ml`.
+Unsafe PDZ scaling produces NaN predictions. Pass `include_pca_flags=True`
+to distinguish unsafe rows from advisory warnings about extreme inputs.
+Use `include_sigma_flag=True` to identify out-of-range sigmaML predictions assigned `r_ml=0`.
 Add `applicability=True` when supplying the reference's required grizy photometry.
 See [inference](docs/inference.md) and `notebooks/0-inference.ipynb`.
 

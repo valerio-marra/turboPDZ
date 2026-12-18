@@ -59,7 +59,9 @@ def train_sigmaml(dataset, splits, config: dict, zml_directory: str | Path,
     model, pp, _ = fit_rows(dataset, features, splits.development, params, config=config,
                             track="sigmaml", targets=targets, epochs=epochs)
     idx = splits.calibration
-    raw = log_to_scale(predict_model(model, pp.transform(dataset.pdz[idx], features.iloc[idx])), epsilon)
+    log_scale = predict_model(model, pp.transform(dataset.pdz[idx], features.iloc[idx]))
+    z_max = float(config.get("dataset", {}).get("z_max", dataset.z_grid.max()))
+    raw = log_to_scale(log_scale, epsilon, z_max=z_max)
     calibration = Calibration.fit(raw, abs_dz[idx], epsilon=epsilon, **sigma["calibration"])
     root.mkdir(parents=True, exist_ok=mode in {"search", "resume"})
     model.save(root / "model.keras")

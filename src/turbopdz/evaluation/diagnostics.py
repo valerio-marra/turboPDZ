@@ -192,6 +192,10 @@ def pc_loading_table(preprocessor: Preprocessor, grid: np.ndarray,
     rows = []
     for component in components:
         vector = preprocessor.pca.components_[component]
+        if preprocessor.pca_mask is not None:
+            full = np.zeros_like(grid, dtype=vector.dtype)
+            full[preprocessor.pca_mask] = vector
+            vector = full
         multiplier = np.sqrt(preprocessor.pca.explained_variance_[component]) if preprocessor.pca.whiten else 1
         raw = vector * preprocessor.sc_pdf.scale_ * multiplier
         for z, loading, physical in zip(grid, vector, raw):

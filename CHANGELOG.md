@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Isolate unsafe PDZ inputs during inference while preserving frozen HSC models.
+  New fits select and save supported PCA bins independently in each training fold.
+- Guard sigmaML against overflow and spuriously high reliability from
+  out-of-range log errors. Credit to Priscila (@priscilagq-droid) for the fix.
+
 ## 0.1.0
 
 - Installable library and parameterized notebook workflow for dataset preparation,

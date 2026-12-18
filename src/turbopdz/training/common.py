@@ -11,7 +11,7 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 
 from ..features import feature_table
-from ..preprocessing import Preprocessor
+from ..preprocessing import DEFAULT_MIN_NONZERO, DEFAULT_MIN_RELATIVE_STD, Preprocessor
 
 
 def tensorflow():
@@ -110,7 +110,9 @@ def fit_rows(dataset, features, fit_idx, params, *, config, track="zml", targets
     fcfg = feature_config(config, track)
     pp = Preprocessor.fit(dataset.pdz[fit_idx], features.iloc[fit_idx],
                           variance=params.get("explained_variance_pdf", 0.99),
-                          use_pca=fcfg.get("pdz_pca", True), missing=fcfg.get("missing", "raise"), seed=seed)
+                          use_pca=fcfg.get("pdz_pca", True), missing=fcfg.get("missing", "raise"), seed=seed,
+                          pca_min_nonzero=fcfg.get("pca_min_nonzero", DEFAULT_MIN_NONZERO),
+                          pca_min_relative_std=fcfg.get("pca_min_relative_std", DEFAULT_MIN_RELATIVE_STD))
     x = pp.transform(dataset.pdz[fit_idx], features.iloc[fit_idx])
     labels = dataset.z_spec if targets is None else targets
     training = training_config(config, track)

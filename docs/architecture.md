@@ -14,10 +14,16 @@ for descriptor moments; discrete masses are normalized by their sum. No input is
 silently regridded. Native density heights define density modes/peaks.
 
 Features are selected before fold fitting, but only stateless per-object
-calculations happen globally. Scalers, median imputation, and PCA are fitted on
-each fold's training rows. Float32-underflowing scaler denominators become unit
-scale, and transformed inputs must remain finite. The feature order and missing
-policy are stored with each model.
+calculations happen globally. Each fit learns its own scalers, median imputation,
+PCA bin mask and PCA components from its training rows. The mask removes
+poorly populated and nearly constant bins from PCA. Descriptors still use the
+full native PDZ. Each model stores the mask, fit size, feature order and missing
+policy. Diagnostic loadings are zero at excluded grid positions.
+
+Legacy bundles retain their full PCA input width. Their `guarded_bins` record
+scaler denominators replaced by one during fitting. Those columns are still
+part of the fitted basis. The [inference checks](inference.md#pdz-input-checks)
+do not refit the scaler or change the weights.
 
 ## Training and calibration
 

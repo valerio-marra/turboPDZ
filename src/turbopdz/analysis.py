@@ -203,7 +203,6 @@ def _importance(report, dataset, idx, frame, config, pipeline, track, repeats, t
     from .features import feature_table
     from .objectives import objective_score
     from .evaluation.importance import input_feature_groups
-    from .calibration import log_to_scale
     from .training.common import predict_model
     model = pipeline.zml_model if track == "zml" else pipeline.sigma_model
     pp = pipeline.zml_pp if track == "zml" else pipeline.sigma_pp
@@ -229,8 +228,7 @@ def _importance(report, dataset, idx, frame, config, pipeline, track, repeats, t
         cached = {"prediction": None, "areas": None}
         def areas(pred):
             if pred is not cached["prediction"]:
-                reliability = pipeline.calibration.reliability(pipeline.calibration.apply(
-                    log_to_scale(pred, pipeline.calibration.epsilon)))
+                _, _, reliability, _ = pipeline._sigma_predictions(pred)
                 cached.update(prediction=pred, areas=filter_auc(dz, reliability, higher_is_better=True))
             return cached["areas"]
         metrics = {
@@ -293,7 +291,6 @@ def write_evaluation_diagnostics(directory: str | Path, *, show: bool = False,
     from .inference import TurboPDZ
     from .features import feature_table
     from .training.common import predict_model
-    from .calibration import log_to_scale
     if min(repeats, top_pcs, n_examples, n_bins) < 1:
         raise ValueError("Diagnostic counts must be positive")
     root = Path(directory)
@@ -404,8 +401,7 @@ def write_evaluation_diagnostics(directory: str | Path, *, show: bool = False,
     # Evaluate the frozen calibration with boundaries defined by calibration only.
     features = feature_table(dataset, pipeline.sigma_info["features"])
     log_scale = predict_model(pipeline.sigma_model, pipeline.sigma_pp.transform(dataset.pdz, features))
-    raw = log_to_scale(log_scale, pipeline.calibration.epsilon)
-    calibrated = pipeline.calibration.apply(raw)
+    raw, calibrated, ranks, outside = pipeline._sigma_predictions(log_scale)
     zfeatures = feature_table(dataset, pipeline.zml_info["features"])
     zpred = predict_model(pipeline.zml_model, pipeline.zml_pp.transform(dataset.pdz, zfeatures))
     errors = residual(zpred, dataset.z_spec)
@@ -425,7 +421,7 @@ def write_evaluation_diagnostics(directory: str | Path, *, show: bool = False,
     for cohort, idx in cohorts:
         for version, scale in (("raw", raw), ("calibrated", calibrated)):
             profiles.append(calibration_profile(raw[idx], errors[idx], scale[idx], edges, cohort=cohort, version=version))
-        reliability = pipeline.calibration.reliability(calibrated[idx])
+        reliability = ranks[idx]
         thresholds.extend(dict(cohort=cohort, threshold=cut, retained_fraction=np.mean(reliability >= cut), n_objects=len(idx))
                           for cut in np.linspace(0, 1, 51))
     anchors = sreport.table("calibration_factors", pd.DataFrame({
@@ -448,7 +444,8 @@ def write_evaluation_diagnostics(directory: str | Path, *, show: bool = False,
                   cohort=np.where(splits.fold_id >= 0, "development_oof_training",
                          np.where(np.isin(np.arange(len(raw)), splits.calibration), "calibration", "final_test")),
                   abs_error=np.abs(errors), log_error=np.log(np.abs(errors) + pipeline.calibration.epsilon),
-                  predicted_log_scale=log_scale, raw_scale=raw, sigma_ml=calibrated)))
+                  predicted_log_scale=log_scale, raw_scale=raw, sigma_ml=calibrated,
+                  sigma_ml_out_of_range=outside)))
     if run_importance:
         _importance(sreport, dataset, splits.test, final, config, pipeline, "sigmaml", repeats, top_pcs, splits.development)
     else:
