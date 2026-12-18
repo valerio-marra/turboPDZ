@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    for name in ("numpy", "scipy", "scikit-learn", "pyarrow"):
+    for name in ("numpy", "scipy", "scikit-learn", "pyarrow", "tensorflow", "keras"):
         print(f"{name}: {importlib.metadata.version(name)}", flush=True)
     import turbopdz
 

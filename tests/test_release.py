@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
 
 from turbopdz import __version__
 from turbopdz.artifacts import file_sha256, load_manifest
@@ -20,6 +21,17 @@ def test_release_versions_and_citation_agree():
     citation = yaml.safe_load((ROOT / "CITATION.cff").read_text())
     assert metadata["project"]["version"] == citation["version"] == __version__
     assert citation["preferred-citation"]["journal"] == "Publications of the Astronomical Society of Japan"
+
+
+def test_model_extras_keep_numpy_1_compatible_keras():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    tested = (ROOT / "requirements-tested.txt").read_text().splitlines()
+    pinned, = [line.removeprefix("keras==") for line in tested if line.startswith("keras==")]
+    for extra in ("train", "inference"):
+        requirements = map(Requirement, project["optional-dependencies"][extra])
+        keras, = [req.specifier for req in requirements if req.name == "keras"]
+        assert pinned in keras
+        assert "3.16.0" not in keras  # model.save passes copy=None to NumPy 1.x
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=lambda spec: f'{spec["cat"]}-{spec["layer"]}')
